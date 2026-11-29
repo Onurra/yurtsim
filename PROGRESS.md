@@ -1,6 +1,57 @@
 # Yurt Simülatör — İlerleme Notları
 
-> Son güncelleme: 2026-07-25 · **STAGE D (Capacitor) DEVAM.** iskele + deps + cap init ✅; **offline ikon fontu ✅**
+> **Son güncelleme: 2026-11-29 · BÖLÜMLER + ÇOK YILLIK AKADEMİK AKIŞ + YAZ + KULÜP/CV + EVE ÇIKMA ✅**
+> (ayrıntı hemen aşağıda). Stage D (Capacitor/Codemagic) durumu değişmedi — aşağıdaki eski notlar geçerli.
+
+---
+
+## 🎓 BÖLÜMLER + 1→4/6. SINIF + YAZ + KULÜP/CV + EVE ÇIKMA (2026-11-29) — ✅ TAMAMLANDI
+
+Kullanıcı isteği: oyunu uzat (1→4. sınıf), cinsiyete göre farklı bölümler, "düz olmasın", görsellere dokunma,
+ek özellikleri izin alarak ekle. Kullanıcı kararları (AskUserQuestion):
+**Tıp 6 yıl** · **gerçekçi akademik kurallar** · **bölümler belirgin farklı** · ek: **yaz dönemi, kulüpler + CV, eve çıkma**
+("İstanbul'da gez" önerisi seçilmedi).
+
+### Yeni dosyalar
+- `src/curriculum.js` — `DEPTS` (4 bölüm: okul/kampüs/yıl/devamsızlık/sınav zorluğu/imzacı/özel ders/staj/iş/kariyer)
+  + `CURRICULUM` (BLG/HUK/END 4 yıl, TIP 6 yıl; yıl-1 BLG ve HUK eski sabit derslerle birebir) + üreteç
+  (`buildSemesterCourses`, `makeCourse`, `SLOT_TEMPLATE`, sınav tarihi dağıtımı güz ≤ 13 Ocak / bahar ≤ 26 Haziran).
+- `src/screens/career.js` — bölüm yardımcıları, transkript/yıl sonu/alttan/mezuniyet/uzatma/ilişik, yaz dönemi
+  (staj, yaz okulu, sezonluk iş, memleket), kulüpler + CV, eve çıkma, Kampüs/Yaz/Mezuniyet modalları,
+  bölüm/kulüp/ev rastgele olayları (randomEvents'e push), 5 yeni başarım.
+
+### Değişen davranışlar (özet)
+- Karakter oluşturmada cinsiyetten sonra **bölüm seçici** (erkek: BLG/Tıp/Hukuk, kız: Hukuk/Tıp/Endüstri).
+  `selectGender` varsayılan bölümü atar → smoke'un eski akışı (`selectGender`→`finishCharCreation`) aynen çalışır.
+- Okul adı, rota (süre 25–105 dk, metro ekranı), imzacı, yemekhane adı, fest adı, özel ders konusu bölüme göre.
+  Freelance kodlama artık sadece BLG'de (END'de veri analizi freelance'i var).
+- **GANO birikimli**; FF → ertesi yıl alttan; mezuniyet şartı FF yok + GANO ≥ 2.00 + (BLG/END) 2 staj.
+  Uzatma yılı, azami süre (program+2), ilişik kesme. Karne yeni duruma göre buton gösterir.
+- Bahar sonu (gün 300) → karne → **yaz dönemi** (Temmuz–Ağustos oynanabilir) → gün 366'da yeni yıl.
+- Ana ekrana **🏛️ Kampüs** kutucuğu (14 kutucuk, ızgara hâlâ 5 satır).
+- Hata düzeltmeleri: Mert/Emre davetleri kız oyununda çıkıyordu; "BLG Fest" herkese geliyordu; kayıt yüklemede
+  kız dersleri "HUK ile başlamıyorsa" Hukuk'a çevriliyordu (artık sadece bölümsüz eski kayıtlarda);
+  karakter ekranında kız→erkek dönüşte yurt/date listesi geri gelmiyordu; tam gün derste enerji sıfırlanıyordu
+  (ders enerjisi en fazla 45); `takeExamNow` aynı kodlu yaz okulu dersini değil eski dersi buluyordu.
+- `build/smoke.js`: Chrome yolunu kendisi bulur + `career` / `career end` kontrolleri + `shot-char-dept/kampus/summer/graduation.png`.
+- `CLAUDE.md` güncel modüler mimariye göre baştan yazıldı (eski "tek dosya / satır ~447 kopya" notları kaldırıldı).
+
+### Doğrulama
+- `npm run smoke` → `ERRORS = NONE`; `career = {depts: hepsi ✓, karne, yaz, alttan MTH101, yaz okulu notu, yıl 2 BLG201, alttanSonra 0}`.
+- Ayrıca oturumda 65 kontrollü derin simülasyon (scratchpad, repo dışı): 6 kombinasyon kurulumu, BLG 4 yıl
+  (alttan + yaz okulu + 2 staj + mezuniyet), END uzatma yılı, Tıp 6 yıl (intörnlük + maaş), ilişik kesme,
+  azami süre, eve çıkma + evden çıkarılma, kulüp/yönetim kurulu, yarışma ödülü, kayıt/yükleme + eski kayıt göçü,
+  tüm yeni modallar → hepsi geçti, konsol hatası yok. Ekran görüntüleriyle görsel uyum kontrol edildi.
+
+### Olası sonraki işler (kullanıcıya sorulmadı / önerilebilir)
+- "İstanbul'da gez" (semt gezileri + rastgele karşılaşmalar) — önerildi, bu turda seçilmedi.
+- Erasmus (3. sınıf, GANO ≥ 2.5) · bayram tatilleri · arkadaş doğum günleri.
+- Yıl-1 dışında eski kayıtlar: bölümsüz eski kayıtlar yıl sonunda bir sonraki yılın gerçek müfredatına geçer
+  (eski "aynı dersler tekrar" yılları transkripte o kodlarla işlenir) — kabul edilebilir uyumluluk.
+
+---
+
+> Önceki üst bilgi (2026-07-25) · **STAGE D (Capacitor) DEVAM.** iskele + deps + cap init ✅; **offline ikon fontu ✅**
 > (Tabler webfont `assets/tabler/`'e indirildi, CDN bağımlılığı kalktı); **splash-screen + status-bar eklentileri ✅**;
 > **Görevler paneli mobil scroll/esnek yükseklik ✅** (iPhone 11 doğrulandı; küçük SE ekranı **opsiyonel ertelendi**,
 > 4-sütun ızgara değişikliği **yapılmayacak** — kullanıcı kararı); **gerçek app ikonu + splash ✅**

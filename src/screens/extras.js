@@ -20,6 +20,7 @@ if(state.chats===undefined)state.chats={};
 if(state.chatOpen===undefined)state.chatOpen=null;
 if(state.achievements===undefined)state.achievements={};
 if(!state.weather)rollWeather();
+if(typeof ensureCareerState==='function')ensureCareerState(); // career.js (bölüm/transkript/kulüp/ev)
 }
 
 // --- Tema (açık / koyu / sistem) ---
@@ -131,7 +132,7 @@ function goDoctor(){if(!state.sick){msg('Hasta değilsin.');return}if(state.mone
 // --- Gece çalışma (all-nighter) ---
 function studyNight(code){
 const c=state.courses.find(x=>x.code===code);if(!c)return;
-const atYurt=/yur[td]/i.test(state.location);const atSchool=/Kampüs|Kütüphane/i.test(state.location);
+const atYurt=isAtHome();const atSchool=/Kampüs|Kütüphane/i.test(state.location);
 if(!atYurt&&!atSchool){msg('🏠 Önce yurda ya da 🎓 kampüse git');return}
 if(state.energy<20){msg('⚡ Çok yorgunsun, gece çalışamazsın · önce dinlen');return}
 const gain=12;
@@ -182,7 +183,7 @@ return h;
 function upcomingExam(){let best=null;const sem=state.semester;(state.courses||[]).forEach(c=>{['Vize','Final'].forEach(t=>{const d=c[sem+t];const n=c[sem+t+'Note'];if(d&&!n){const dd=daysUntilDate(d);if(dd>=0&&(!best||dd<best.days))best={code:c.code,type:t==='Vize'?'vize':'final',days:dd}}})});return best}
 function maybeNotify(){
 if(state.bankDebt>0&&state.dayOfMonth%5===0)pushNotif('money','🏦 Banka: '+fmt(state.bankDebt)+'₺ borcun var, ödemeyi unutma');
-if(!state.rentPaid&&state.daysUntilRent<=2&&state.daysUntilRent>0)pushNotif('money','🏠 KYK kirası '+state.daysUntilRent+' gün sonra · '+fmt(state.rentDue)+'₺');
+if(!state.rentPaid&&state.daysUntilRent<=2&&state.daysUntilRent>0)pushNotif('money','🏠 '+(state.housing==='ev'?'Ev kirası':'KYK kirası')+' '+state.daysUntilRent+' gün sonra · '+fmt(state.rentDue)+'₺');
 const up=upcomingExam();if(up&&up.days<=3&&up.days>=0)pushNotif('academic','📚 '+up.code+' '+up.type+' '+(up.days===0?'BUGÜN':up.days+' gün sonra')+'! Çalışmayı unutma');
 if(Math.random()<0.25){const pool=['💬 Mert: "bu akşam müsait misin kanka?"','💬 Anne: "yemek yedin mi, üşütme sakın"','💬 Kerem: "naber lan, görüşmeyeli çok oldu"','💬 Selin: "ödev notlarını atar mısın?"','💬 Emre: "hava güzel, sahile inelim mi"'];pushNotif('social',pool[Math.floor(Math.random()*pool.length)])}
 }
@@ -190,12 +191,13 @@ if(Math.random()<0.25){const pool=['💬 Mert: "bu akşam müsait misin kanka?"'
 // --- Yeni gün kancası (advance + doSleep içinden çağrılır) ---
 function onNewDay(){
 ensureExtState();
+if(typeof careerOnNewDay==='function')careerOnNewDay(); // yaz sonu → yeni yıl, yaz okulu programı, intörn maaşı
 rollWeather();
 if(state.weather&&(state.weather.key==='kar'||state.weather.key==='firtina')){state.energy=clamp(state.energy-3)}
 if(state.weather&&state.weather.key==='sicak'){state.hunger=clamp(state.hunger-4)}
 updateHealth();
 state.freelanceGig=Math.random()<0.45;
-if(state.freelanceGig&&state.academic>=60)pushNotif('money','💻 Yeni freelance proje çıktı · İş ara\'dan al');
+{const gn=(typeof getDept==='function')?getDept().gigNotif:null;if(state.freelanceGig&&gn&&state.academic>=55)pushNotif('money',gn)} // sadece freelance'ı olan bölümler (BLG/END)
 rentCycle();
 checkCalendarEvents();
 maybeNotify();
@@ -205,7 +207,7 @@ function rentCycle(){
 if(state.gameOver)return;
 if(state.rentPaid&&state.daysUntilRent<=0){
 state.rentPaid=false;state.daysUntilRent=7;state.rentOverdueDays=0;
-pushNotif('money','🏠 Yeni dönem · KYK kirası '+fmt(state.rentDue)+'₺ · 7 gün içinde öde');
+pushNotif('money','🏠 Yeni dönem · '+(state.housing==='ev'?'ev kirası + faturalar':'KYK kirası')+' '+fmt(state.rentDue)+'₺ · 7 gün içinde öde');
 return;
 }
 if(!state.rentPaid&&state.daysUntilRent<=0){
@@ -219,9 +221,17 @@ if(state.rentOverdueDays>=4){triggerGameOver('evicted');return}
 pushNotif('money','⚠️ Kira gecikti ('+state.rentOverdueDays+'. gün) · paran yetmiyor! Kalan '+(4-state.rentOverdueDays)+' gün, para bul');
 }
 }
-function triggerGameOver(reason){state.gameOver=reason;state.activeModal='gameOver';pushNotif('money','🚪 Yurttan atıldın · oyun bitti');msg('🚪 Yurttan atıldın!')}
+function gameOverReasons(){
+const ev=state.housing==='ev';
+return{
+evicted:{emoji:'🚪',title:ev?'Evden Çıkarıldın':'Yurttan Atıldın',short:ev?'Evden çıkarıldın':'Yurttan atıldın',desc:ev?'Kirayı ve faturaları ödeyemedin. Ev sahibi tahliye istedi, eşyalarını topladın. İstanbul\'da kalacak yerin kalmadı — memlekete dönmek zorunda kaldın.':'Kira borcunu ödeyemedin. KYK yurtla ilişiğin kesildi, eşyalarını topladın. İstanbul\'da kalacak yerin kalmadı — memlekete dönmek zorunda kaldın.'},
+dismissed:{emoji:'📉',title:'İlişiğin Kesildi',short:'Üniversiteyle ilişiğin kesildi',desc:'Genel not ortalaman çok düştü ya da kalan dersin çok fazla birikti. Üniversite kaydını sildi; sınavlara yeniden hazırlanman gerekecek.'},
+maxduration:{emoji:'⌛',title:'Azami Süre Doldu',short:'Azami öğrenim süresi doldu',desc:'Programın azami öğrenim süresini aştın ve mezuniyet şartlarını tamamlayamadın. Üniversite kaydını sildi.'}
+};
+}
+function triggerGameOver(reason){state.gameOver=reason;state.activeModal='gameOver';const r=gameOverReasons()[reason]||gameOverReasons().evicted;pushNotif('money',r.emoji+' '+r.short+' · oyun bitti');msg(r.emoji+' '+r.short+'!')}
 function modalGameOverHtml(){
-const reasons={evicted:{emoji:'🚪',title:'Yurttan Atıldın',desc:'Kira borcunu ödeyemedin. KYK yurtla ilişiğin kesildi, eşyalarını topladın. İstanbul\'da kalacak yerin kalmadı — memlekete dönmek zorunda kaldın.'}};
+const reasons=gameOverReasons();
 const r=reasons[state.gameOver]||reasons.evicted;
 const st=yearStats();
 return `<div style="text-align:center;padding:20px 0 14px;background:linear-gradient(180deg,#FCEBEB 0%,white 100%);margin:-2px -2px 14px;border-radius:6px 6px 0 0;border-bottom:0.5px solid ${C.bt};">
@@ -331,71 +341,62 @@ const g=getCourseFinalGrade(c,sem);if(!g)return;rows.push({c:c,g:g});if(g==='FF'
 return {gano:state.gano||0,pass:pass,fail:fail,rows:rows};
 }
 function modalYearEndHtml(){
-const st=yearStats();
+// Satırlar: bahar sonunda finalizeYear() sonucu (transkripte işlenmiş) varsa onu,
+// yoksa canlı yıl istatistiğini kullan (önizleme/test için).
+const ly=state.lastYearResult;
+const live=ly?null:yearStats();
+const rows=ly?ly.rows.map(r=>({code:r.code,g:r.grade,retake:!!r.retake})):live.rows.map(r=>({code:r.c.code,g:r.g,retake:!!r.c.retake}));
+const pass=ly?ly.pass:live.pass,fail=ly?ly.fail:live.fail;
+if(!ly)recalculateGANO();
+const gano=state.gano||0;
+const ev=state.yearEval||evaluateYearEnd();
+const D=getDept();
 // Görsel animasyon katmanı: yalnızca modal ilk açıldığında oynar (re-render'da tekrarlamaz).
 const anim=!state._yeShown;state._yeShown=true;
 if(anim)setTimeout(animateYearEndCountup,220);
 const A=d=>anim?`animation:yeReveal .45s ease-out both;animation-delay:${d}s;`:'';
 const P=d=>anim?`animation:yePop .5s cubic-bezier(.2,1.2,.4,1) both;animation-delay:${d}s;`:'';
 let title,emoji,color;
-if(st.gano>=3.5){title='Şeref öğrencisi';emoji='🏆';color='#27500A'}
-else if(st.gano>=3.0){title='Yüksek onur';emoji='🎓';color='#27500A'}
-else if(st.gano>=2.0){title='Başarılı bir yıl';emoji='👍';color='#1F4A11'}
-else if(st.gano>=1.0){title='Zar zor geçtin';emoji='😅';color='#854F0B'}
-else{title='Başarısız yıl';emoji='💀';color='#791F1F'}
-const canAdvance=st.gano>=1.0&&st.fail<=3;
+if(ev.status==='graduate'){title='Mezuniyete hak kazandın';emoji='🎓';color='#27500A'}
+else if(ev.status==='dismissed'){title='İlişiğin kesildi';emoji='💀';color='#791F1F'}
+else if(gano>=3.5){title='Şeref öğrencisi';emoji='🏆';color='#27500A'}
+else if(gano>=3.0){title='Yüksek onur';emoji='🎓';color='#27500A'}
+else if(gano>=2.0){title='Başarılı bir yıl';emoji='👍';color='#1F4A11'}
+else if(gano>=1.0){title='Zar zor geçtin';emoji='😅';color='#854F0B'}
+else{title='Zorlu bir yıl';emoji='😓';color='#791F1F'}
 const badges=[];
-if(st.gano>=3.5)badges.push('🏆 Şeref öğrencisi');
+if(gano>=3.5)badges.push('🏆 Şeref öğrencisi');
 if(state.money>=20000)badges.push('💰 Zengin öğrenci');
 if(state.money<=200)badges.push('🪙 Meteliksiz');
 if(state.girlfriend&&(state.relationship||0)>=70)badges.push('❤️ Aşık');
 const maxAff=Math.max(0,...(state.friends||[]).map(f=>f.affinity||0));
 if(maxAff>=95)badges.push('🤝 Sadık dost');
 if((state.iddiaLevel||0)>=20)badges.push('🎰 Kumarbaz');
-if(st.fail===0&&st.pass>0)badges.push('✅ Hiç ders bırakmadın');
-if(st.fail>=4)badges.push('💀 Bütünlemelik');
+if(fail===0&&pass>0)badges.push('✅ Hiç ders bırakmadın');
+if(fail>=4)badges.push('💀 Bütünlemelik');
 if((state.wardrobe||[]).length>=6)badges.push('👔 Fashion ikonu');
 if((state.fitnessDays||0)>=10)badges.push('💪 Sporcu');
+if((state.clubs||[]).some(m=>m.board))badges.push('🏅 Kulüp yöneticisi');
+const alttan=getOutstandingFails().length;
 let h=`<div style="text-align:center;padding:16px 0 12px;background:linear-gradient(180deg,${color}18 0%,var(--surface) 100%);margin:-2px -2px 14px;border-radius:6px 6px 0 0;border-bottom:0.5px solid ${C.bt};">
 <div style="font-size:46px;line-height:1;margin-bottom:6px;${P(0)}">${emoji}</div>
 <div style="font-size:19px;font-weight:700;color:${color};margin-bottom:3px;${A(0.08)}">${title}</div>
-<div style="font-size:11px;color:${C.ts};${A(0.14)}">${(state.year||1)}. Sınıf · Akademik Yıl Bitti</div>
+<div style="font-size:11px;color:${C.ts};${A(0.14)}">${yearLabel()} · ${D.name} · Akademik yıl bitti</div>
 </div>
 <div style="background:#EAF3DE;border:1px solid #1D9E75;border-radius:8px;padding:14px;text-align:center;margin-bottom:14px;${A(0.22)}">
-<div style="font-size:10px;color:${C.ts};margin-bottom:3px;">Yıl Sonu GANO</div>
-<div id="yeGano" data-target="${st.gano.toFixed(2)}" style="font-size:34px;font-weight:700;color:#27500A;line-height:1;">${anim?'0.00':st.gano.toFixed(2)}</div>
-<div style="font-size:10px;color:${C.ts};margin-top:6px;">${st.pass} ders geçti · ${st.fail} FF · 💰 ${fmt(state.money)}₺</div>
+<div style="font-size:10px;color:${C.ts};margin-bottom:3px;">Genel GANO (birikimli)</div>
+<div id="yeGano" data-target="${gano.toFixed(2)}" style="font-size:34px;font-weight:700;color:#27500A;line-height:1;">${anim?'0.00':gano.toFixed(2)}</div>
+<div style="font-size:10px;color:${C.ts};margin-top:6px;">Bu yıl ${pass} ders geçti · ${fail} FF · 📚 ${alttan} alttan · 📈 CV ${cvScore().total} · 💰 ${fmt(state.money)}₺</div>
 </div>`;
 if(badges.length){h+=`<div style="font-size:11px;color:${C.tp};font-weight:600;margin-bottom:6px;${A(0.3)}">🎖️ Rozetler</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:14px;">${badges.map((b,i)=>`<span style="font-size:10.5px;background:#EEEDFE;color:#3C3489;padding:3px 8px;border-radius:6px;font-weight:600;${P(0.36+i*0.06)}">${b}</span>`).join('')}</div>`}
 const rowBase=0.36+badges.length*0.06+0.1;
 h+=`<div style="font-size:11px;color:${C.tp};font-weight:600;margin-bottom:6px;${A(rowBase)}">📋 Yıl Sonu Notları</div><div style="background:var(--surface);border:0.5px solid ${C.bt};border-radius:6px;overflow:hidden;margin-bottom:14px;">`;
-st.rows.forEach((r,i)=>{const ff=r.g==='FF';const good=['AA','BA','BB'].includes(r.g);h+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 12px;${i<st.rows.length-1?'border-bottom:0.5px solid '+C.bt+';':''}font-size:11px;${A(rowBase+0.08+i*0.06)}"><div style="flex:1;min-width:0;"><span style="font-weight:600;color:${C.tp};">${r.c.code}</span></div><span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:${ff?'#FCEBEB':good?'#EAF3DE':'#FAEEDA'};color:${ff?'#791F1F':good?'#27500A':'#854F0B'};">${r.g}</span></div>`});
+if(!rows.length)h+=`<div style="padding:10px 12px;font-size:11px;color:${C.ts};">Bu yıl notlanan ders yok.</div>`;
+rows.forEach((r,i)=>{const ff=r.g==='FF';const good=['AA','BA','BB'].includes(r.g);h+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 12px;${i<rows.length-1?'border-bottom:0.5px solid '+C.bt+';':''}font-size:11px;${A(rowBase+0.08+i*0.06)}"><div style="flex:1;min-width:0;"><span style="font-weight:600;color:${C.tp};">${r.code}</span>${r.retake?`<span style="color:${C.ts};"> · alttan</span>`:''}</div><span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:${ff?'#FCEBEB':good?'#EAF3DE':'#FAEEDA'};color:${ff?'#791F1F':good?'#27500A':'#854F0B'};">${r.g}</span></div>`});
 h+=`</div>`;
-if(canAdvance){
-h+=`<button onclick="advanceToNextYear()" style="width:100%;font-size:13px;padding:12px;background:#1F4A11;color:white;border:none;border-radius:8px;margin-bottom:8px;cursor:pointer;font-family:inherit;font-weight:700;">🎉 ${(state.year||1)+1}. sınıfa geç</button>`;
-}else{
-h+=`<div style="background:#FCEBEB;border:1px solid #C9333B;border-radius:8px;padding:12px;margin-bottom:8px;font-size:11px;color:#791F1F;line-height:1.5;text-align:center;">📉 GANO 1.00 altında ya da çok fazla FF · sınıfı geçemedin. Daha iyisini yeni bir oyunda dene.</div>`;
-}
-h+=`<button onclick="endGameNewGame()" style="width:100%;font-size:13px;padding:12px;background:${canAdvance?'var(--surface)':'#3C3489'};color:${canAdvance?C.tp:'white'};border:${canAdvance?'1px solid '+C.bt:'none'};border-radius:8px;cursor:pointer;font-family:inherit;font-weight:700;">🆕 Yeni oyun</button>`;
+h+=yearEndStatusHtml();
+if(ev.status!=='graduate'&&ev.status!=='dismissed')h+=`<button onclick="endGameNewGame()" style="width:100%;font-size:12px;padding:10px;background:var(--surface);color:${C.ts};border:1px solid ${C.bt};border-radius:8px;cursor:pointer;font-family:inherit;font-weight:600;">🆕 Yeni oyun</button>`;
 return h;
-}
-function resetCoursesArr(arr){if(!arr)return;arr.forEach(c=>{c.absent=0;c.bilgi=0;c.handledOnDay=null;c.handledType=null;c.preSigned=false;['guzVizeNote','guzFinalNote','baharVizeNote','baharFinalNote'].forEach(k=>{c[k]=null;c[k+'Missed']=false})})}
-function advanceToNextYear(){
-state.year=(state.year||1)+1;
-resetCoursesArr(state.guzCourses);resetCoursesArr(state.baharCourses);
-state.semester='guz';state.courses=state.guzCourses;
-state.gano=null;state.guzEnded=false;state.baharEnded=false;
-state.dayOfMonth=20;state.dayName='Pzt';state.hour=8;state.minute=0;
-state.location=getYurtName();
-state.energy=70;state.hygiene=80;state.hunger=60;state.mood=70;
-state.sick=null;state.illnessRisk=0;
-state.nextAllowanceDay=45;state.daysUntilRent=10;state.rentPaid=false;state.rentOverdueDays=0;
-state.eventCooldowns={};state.lastEventTime=0;state.firedCalendar={};
-state.activeModal=null;
-rollWeather();
-pushNotif('academic','🎓 '+state.year+'. sınıfa geçtin · yeni akademik yıl başladı');
-msg('🎉 Tebrikler! '+state.year+'. sınıfa geçtin · yeni yıl, yeni dersler');
-render();
 }
 function endGameNewGame(){if(confirm('Yeni oyun başlatılsın mı? Mevcut ilerleme silinir.')){localStorage.removeItem(SAVE_KEY);location.reload()}}
 
@@ -417,6 +418,7 @@ if(label==='Uyu')return state.energy<=20?{text:'!',bg:'#C9333B',pulse:true}:null
 if(label==='Çamaşır')return (state.daysSinceLaundry||0)>=10?{text:'!',bg:'#EF9F27',pulse:false}:null;
 if(label==='Sevgili')return (state.girlfriend&&(state.relationship||0)<50)?{text:'!',bg:'#C9333B',pulse:true}:null;
 if(label==='İmza iste')return (state.courses||[]).some(c=>c.type!=='lab'&&c.absent>0&&c.absent>=c.max-1&&c.absent<c.max)?{text:'!',bg:'#EF9F27',pulse:false}:null;
+if(label==='Kampüs')return typeof kampusBadge==='function'?kampusBadge():null;
 if(label==='Mesajlar'){const n=typeof chatUnreadCount==='function'?chatUnreadCount():0;return n>0?{text:String(n),bg:'#25D366',pulse:true}:null;}
 return null;
 }
@@ -479,7 +481,7 @@ const u=unreadCount();
 if(nc){nc.textContent=u>0?String(u):'';nc.style.display=u>0?'inline-flex':'none'}
 }
 const _origRenderExt=render;
-render=function(){ensureExtState();if(state.gameOver&&state.activeModal!=='gameOver')state.activeModal='gameOver';_origRenderExt();checkAchievements();updateExtrasUI()};
+render=function(){ensureExtState();if(state.gameOver){const m=state.gameOver==='graduated'?'graduation':'gameOver';if(state.activeModal!==m)state.activeModal=m}_origRenderExt();checkAchievements();updateExtrasUI()};
 
 // Tema'yı olabildiğince erken uygula (splash beklemeden), sonra boot
 ensureExtState();applyTheme();

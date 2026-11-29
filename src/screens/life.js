@@ -202,7 +202,7 @@ const live=state.hour>=s.start;
 tasks.push({text:c.code+' '+c.name,urg:live?'critical':'normal',time:s.start+':00 '+s.room,p:live?0:(s.start*0.5)});
 }
 }));
-if(!state.rentPaid)tasks.push({text:'Yurt kirası '+fmt(state.rentDue)+'₺',urg:state.daysUntilRent<5?'urgent':'normal',time:state.daysUntilRent+' gün',p:state.daysUntilRent<5?2:5});
+if(!state.rentPaid)tasks.push({text:(state.housing==='ev'?'Ev kirası + fatura ':'Yurt kirası ')+fmt(state.rentDue)+'₺',urg:state.daysUntilRent<5?'urgent':'normal',time:state.daysUntilRent+' gün',p:state.daysUntilRent<5?2:5});
 if((state.daysSinceHaircut||0)>=20)tasks.push({text:'Saçların uzadı, '+(state.gender==='kız'?'kuaföre':'berbere')+' git',urg:state.daysSinceHaircut>=28?'urgent':'normal',time:state.daysSinceHaircut+' gün',p:state.daysSinceHaircut>=28?2:4});
 if((state.daysSinceLaundry||0)>=5)tasks.push({text:'Kirli çamaşırlar birikti',urg:state.daysSinceLaundry>=10?'urgent':'normal',time:state.daysSinceLaundry+' gün',p:state.daysSinceLaundry>=10?2:4});
 const today_sg=state.dayName;
@@ -260,6 +260,7 @@ const allowDays=state.nextAllowanceDay-state.dayOfMonth;
 if(allowDays>0&&allowDays<=30){
 tasks.push({text:'Babadan aylık harçlık',urg:'info',time:allowDays+'g · 10.000₺',p:10});
 }
+if(typeof careerTasks==='function')careerTasks(tasks); // staj günü, kulüp toplantısı, yaz planı
 tasks.sort((a,b)=>a.p-b.p);
 return tasks;
 }

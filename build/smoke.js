@@ -5,7 +5,17 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 
-const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+// Chrome yolu: CHROME env > Windows varsayılanı > Linux'ta bilinen yerler (Playwright Chromium, chromium, google-chrome).
+function findChrome(){
+  if (process.env.CHROME) return process.env.CHROME;
+  const fsx = require('fs');
+  const win = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+  if (fsx.existsSync(win)) return win;
+  try { const base = '/opt/pw-browsers'; for (const d of fsx.readdirSync(base)) { for (const sub of ['chrome-linux64/chrome','chrome-linux/chrome']) { const p = base + '/' + d + '/' + sub; if (fsx.existsSync(p)) return p; } } } catch {}
+  for (const p of ['/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome']) if (fsx.existsSync(p)) return p;
+  return win;
+}
+const CHROME = findChrome();
 const ROOT = path.join(__dirname, '..');
 const OUT = __dirname;
 const url = process.argv[2] || ('file:///' + path.join(ROOT, 'index.html').replace(/\\/g, '/'));
@@ -87,6 +97,7 @@ async function main() {
 
   await js("selectGender('erkek'); state.tempName='Test'; state.tempLastName='Oyuncu'; state.avatarId='sarisin'; renderCharStep();");
   await wait(300);
+  await shot('shot-char-dept.png');
   await js("typeof finishCharCreation==='function' && finishCharCreation()");
   await wait(800);
   await js("var i=document.getElementById('intro'); if(i&&i.style.display!=='none'){skipIntro()}");
@@ -185,6 +196,25 @@ var persists=state.adsLastShownAt===1234567&&state.adsShownCount===4;\
 state.adsLastShownAt=snap.l;state.adsStartDay=snap.s;state.adsShownCount=snap.c;\
 return JSON.stringify({wired:wired,env:ADS.env,dayCountRuleGone:noDayCounter,inGraceBlocked:inGrace===false,afterGrace:afterGrace,under5minBlocked:justUnder===false,over5minAllowed:justOver,shownOnWeb:shownOnWeb,persistsAcrossReload:persists,pluginAbsent:adsPlugin()===null});})()");
 
+  // Bölüm sistemi + çok yıllık akademik akış (curriculum.js / career.js):
+  // 6 cinsiyet×bölüm kurulumu, yıl sonu karne → yaz, alttan, yaz okulu, yeni yıl müfredatı.
+  const career = await js(`(function(){var o={};
+var combos=[['erkek','blg'],['erkek','tip'],['erkek','huk'],['kız','huk'],['kız','tip'],['kız','end']];
+o.depts=combos.map(function(x){state.year=1;state.semester='guz';selectGender(x[0]);selectDept(x[1]);return x[1]+(state.guzCourses[0].code===CURRICULUM[x[1]][1].guz[0][0]?'✓':'✗')+getRoute().mins}).join(' ');
+selectGender('erkek');selectDept('blg');state.transcript={};state.cv={staj:0,club:0,board:0,work:0,comp:0};state.gameOver=null;state.money=50000;state.sick=null;
+state.guzCourses.forEach(function(c){if(c.type==='lab'){c.absent=0;return}var n=c.code==='MTH101'?'FF':'BB';c.guzVizeNote=n;c.guzFinalNote=n});
+state.baharCourses.forEach(function(c){if(c.type==='lab'){c.absent=0;return}c.baharVizeNote='BB';c.baharFinalNote='BB'});
+state.semester='bahar';state.courses=state.baharCourses;state.guzEnded=true;state.baharEnded=false;state.dayOfMonth=299;state.hour=23;state.minute=0;state.activeModal=null;advance(60);
+o.karne=state.activeModal;o.sem=state.semester;o.alttan=getOutstandingFails().map(function(r){return r.code}).join(',');o.status=state.yearEval&&state.yearEval.status;
+enrollSummerSchool('MTH101');var sc=state.summerCourses[0];sc.bilgi=95;state.energy=90;state.mood=90;state.hygiene=90;state.dayOfMonth=dayCounterFor(7,29);state.location='Kampüs';takeExamNow('MTH101','yaz','final');o.yazOkulu=sc.yazFinalNote;
+endSummerNow();o.year=state.year;o.y2=state.guzCourses[0].code;o.alttanSonra=getOutstandingFails().length;o.gano=state.gano;
+return JSON.stringify(o)})()`);
+  await js("openModal('kampus')"); await wait(300); await shot('shot-kampus.png');
+  await js("startSummer();state.activeModal='summer';render()"); await wait(300); await shot('shot-summer.png');
+  const careerEnd = await js(`(function(){state.year=4;state.cv.staj=2;state.transcript={};recalculateGANO();state.gano=3.1;var ev=evaluateYearEnd();doGraduation();var g=state.activeModal==='graduation'&&/Kepler havaya/.test(document.getElementById('modalBody').innerHTML);return JSON.stringify({gradStatus:ev.status,graduationScreen:g,career:state.graduation&&state.graduation.careerT})})()`);
+  await wait(200); await shot('shot-graduation.png');
+  await js("state.gameOver=null;state.graduation=null;state.year=1;state.semester='guz';state.activeModal=null;state.summerCourses=[];render()");
+
   console.log('menu.display   =', menuVisible);
   console.log('menu.innerText =', JSON.stringify(menuText).slice(0, 100));
   console.log('char.display   =', charVisible);
@@ -205,6 +235,8 @@ return JSON.stringify({wired:wired,env:ADS.env,dayCountRuleGone:noDayCounter,inG
   console.log('ach queue      =', achQueue);
   console.log('ach drain      =', achDrain);
   console.log('ads (native-only) =', adsCheck);
+  console.log('career         =', career);
+  console.log('career end     =', careerEnd);
   console.log('ERRORS         =', errors.length ? '\n  ' + errors.join('\n  ') : 'NONE');
 
   cdp.close(); proc.kill();

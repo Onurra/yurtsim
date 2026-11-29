@@ -1,139 +1,89 @@
 # Yurt Simülatör — Proje Hafızası
 
-Türk üniversite hayatı temalı bir yaşam simülasyonu oyunu. Tek dosyalık, vanilla
-JS + HTML/CSS bir tarayıcı oyunu. Kurulum/derleme/bağımlılık yok — `index.html`
-herhangi bir modern tarayıcıda açılınca çalışır.
+Türk üniversite hayatı temalı yaşam simülasyonu. Vanilla JS + HTML/CSS (bundler yok),
+Capacitor ile iOS/Android'e paketleniyor. Ayrıntılı iş geçmişi ve devir notları:
+**`PROGRESS.md`** (her oturumda önce onu oku).
+
+## Çalıştırma / test
+
+- Oyun: `index.html`'i tarayıcıda aç (klasik `<script src>`; `file://` ile çalışır).
+- Test: `npm run smoke` (= `node build/smoke.js`) — headless Chrome/CDP, **0 hata** beklenir.
+  Chrome yolunu kendisi bulur (Windows varsayılanı, Linux'ta `/opt/pw-browsers/*`, `chromium`);
+  gerekirse `CHROME=<yol>` ile ver. Ekran görüntüleri `build/shot-*.png` (git dışı).
+- Mobil: `npm run build:www` (index.html + src/ + assets/ → `www/`), `npm run sync`.
+  iOS derlemesi Codemagic'te (`codemagic.yaml`); ayrıntı README.
 
 ## Mimari
 
-- **Tek dosya:** Tüm oyun `index.html` içinde (~2100 satır). CSS `<style>` içinde,
-  tüm mantık tek bir `<script>` bloğunda (satır ~140'tan sonra).
-- **Harici bağımlılık:** Yok. Sadece ikonlar için Tabler Icons CDN
-  (`@tabler/icons-webfont`).
-- **Durum yönetimi:** Tek global `const state={...}` objesi (satır ~160). UI tamamen
-  `render()` (satır ~1845) ile string-template HTML üreterek yeniden çizilir.
-  Modal'lar `state.activeModal` ile yönetilir (`openModal`/`closeModal`).
-- **Kalıcılık (persistence):** Yok — sayfa yenilenince oyun sıfırlanır. Bir "Sıfırla"
-  dev butonu var.
-- **Dil:** Tüm UI metni ve değişken adları Türkçe/karışık. Yeni metin eklerken Türkçe yaz.
+- `index.html`: kabuk (telefon çerçevesi, üst bar, modal iskeleti). Yükleme sırası önemli:
+  `data → curriculum → state → engine → campus → life → schedule → misc → personal → ui →
+  onboarding → menu → extras → career → ads`.
+- **Klasik script'ler, ortak global kapsam.** Butonlar `onclick="globalFn()"` kullanır; ES module'e
+  geçmek her şeyi kırar. Üst seviyede aynı isimli `const` iki dosyada olursa çalışma anında patlar —
+  yeni sabit eklerken çakışma kontrolü yap. Sonra yüklenen modüllerin fonksiyonları önceki
+  modüllerden yalnızca çalışma anında (ve gerekirse `typeof fn==='function'` korumasıyla) çağrılır.
+- **Durum:** tek global `state` (`src/state.js`). UI `render()` ile string-template HTML'den yeniden
+  çizilir; modallar `state.activeModal` (`openModal`/`closeModal`), haritası `personal.js` `renderModal`
+  (`titles` + `renderers`). `render` iki kez sarmalanır: menu.js (`saveGame`) ve extras.js
+  (`ensureExtState`, oyun sonu modalını zorlama, başarımlar, üst bar).
+- **Kayıt:** `saveGame/loadGame` (menu.js, `SAVE_KEY='uni_sim_save_v1'`, `migrateSave`). `state`'teki
+  her alan otomatik kaydolur. Yeni alanların varsayılanı `ensureExtState` / `ensureCareerState`'te.
+- **Stil:** inline stil; renkler `C` paleti (`var(--tp)` vb. CSS token'larına köprülü) ve
+  `var(--surface)` / `var(--bg-app)` / `var(--sky)`. Koyu tema `extras.js` (`state.theme`).
+- **Dil:** Tüm UI metni Türkçe.
 
-## Tema / Sunum
+## Modüller
 
-- Oyun bir telefon ekranı (`.phone-screen`, 390x830px) içinde, ana ekranda uygulama
-  ikonları (app tile) olarak sunulur. Açılışta splash ekranı var.
-- Karakter: erkek veya kız (`state.gender`). Cinsiyet, dersleri/arkadaşları/iş
-  seçeneklerini/date'leri/metro rotasını değiştirir (`...Kiz` varyantları).
-- Yurt: erkek = **Avcılar yurdu** (Metrobüs → Mecidiyeköy → M2 → Ayazağa ile İTÜ'ye),
-  kız = Cevizlibağ yurdu (M1A → Beşiktaş). Bkz. `getYurtName`/`getMetroRoute`.
-- Metro geçiş animasyonu (`showMetroTransition`) kampüse/eve gidişte oynar.
+| Dosya | İçerik |
+|---|---|
+| `data.js` | `C` paleti, arkadaşlar, yemek/iş/kredi/eğlence verisi, takvim (`monthBoundaries`, gün 1 = 1 Eylül), `getJobs` (cinsiyet + bölüm işleri) |
+| `curriculum.js` | `DEPTS` (bölüm tanımları), `CURRICULUM` (bölüm × yıl × dönem dersleri), `SLOT_TEMPLATE`, `buildSemesterCourses`, `makeCourse`, `findCurriculumEntry` |
+| `state.js` | `state` + eski sabit yıl-1 dersleri (yalnız eski kayıt uyumluluğu için) |
+| `engine.js` | `randomEvents`, `advance()`, **`processDayTransition()`** (tek gün-geçiş kaynağı), `msg()` |
+| `screens/campus.js` | davet kabul/red (yarışma `winChance`), çalışma mini-oyunu, ulaşım (`goToKampus/goToYurt`), derse katılım, sınav (`doExam`), **GANO** (`recalculateGANO`, `coursePoints`, `examWeights`), dönem sonu (`checkSemesterEnd`) |
+| `screens/onboarding.js` | karakter oluşturma (cinsiyet + **bölüm seçici**), `applyGenderProfile`, okul/rota/imzacı yardımcıları (bölüme delege eder) |
+| `screens/extras.js` | hava/mevsim + dinamik gökyüzü, sağlık, fitness, gece çalışma, takvim olayları, bildirimler, kira döngüsü + oyun sonu (`gameOverReasons`), başarımlar, karne (`modalYearEndHtml`), app rozetleri, `onNewDay` |
+| `screens/career.js` | bölüm yardımcıları, transkript + yıl sonu + alttan + mezuniyet/uzatma, yaz dönemi, kulüpler + CV, eve çıkma, Kampüs/Yaz/Mezuniyet modalları, bölüm/kulüp/ev olayları |
+| `screens/*` (diğer) | life (çamaşır, oyun, arkadaş, sevgili, görevler), schedule (ders programı/sınav takvimi), misc (yemek, imza, eğlence), personal (sevgili, uyku, alışveriş, cüzdan, mesajlaşma), menu (kayıt, ayarlar, dev araçları) |
+| `ads.js` | AdMob geçiş reklamı — yalnızca native'de |
 
-## Temel İstatistikler (state)
+## Oyun sistemleri (özet)
 
-- `energy`, `hygiene` (temizlik), `hunger` (tokluk), `mood` (moral), `academic` (başarı)
-  — hepsi `clamp()` ile 0-100 arası tutulur.
-- `money` (₺, başlangıç 5000), `akbil` (ulaşım bakiyesi), `bankDebt`.
-- `gano` (not ortalaması), her ders için vize/final notları (`...VizeNote`/`...FinalNote`).
+- **Zaman:** `advance(mins)` → 24 saat geçince `processDayTransition()` (devamsızlık, sınav, dönem sonu,
+  harçlık `ALLOWANCE=7000`/30 gün, `onNewDay()`). `doSleep` ve sevgili tatili de bunu çağırır.
+- **Bölümler** (`state.dept`): erkek → `blg` Bilgisayar Müh. (İTÜ Ayazağa) / `tip` Tıp (İstanbul Tıp, Çapa) /
+  `huk` Hukuk (Bahçeşehir, Beşiktaş); kız → `huk` / `tip` / `end` Endüstri Müh. (İTÜ Maçka).
+  Yurt cinsiyete bağlı (erkek Avcılar, kız Cevizlibağ). Bölüm; dersleri, okulu, rotayı (`getRoute`, süre
+  25–105 dk), imzacıyı, özel ders konusunu, bölüm işlerini (`DEPTS[*].jobs`, `cv` puanlı), fest adını,
+  sınav zorluğunu (`examMod`, `bilgiW`; hukukta vize/final %30/%70) ve devamsızlık sınırını belirler.
+- **Yıllar:** Tıp 6 (4–5 klinik staj: tam gün 08–17; 6 intörnlük: `kind:'intern'`, lab gibi devamla
+  notlanır, ayın 1'i `INTERN_PAY`), diğerleri 4 yıl. Güz biter gün 136, bahar biter gün 300.
+- **Akademik (gerçekçi):** `state.transcript` (kod → son deneme, `points`). GANO birikimli. Bahar
+  sonunda `finalizeYear()` → `evaluateYearEnd()` (`next` / `uzatma` / `graduate` / `dismissed`) → karne →
+  yaz. FF ders ertesi yıl aynı dönemde `(alttan)` gelir (`makeRetakeCourse`, çakışmasız slot).
+  Mezuniyet: FF yok + GANO ≥ 2.00 + mühendislikte 2 staj. Uzatma yılı: sadece alttan (+GANO<2 ise
+  DD/DC) dersler; azami süre = program + 2 yıl. İlişik: 2. yıldan sonra GANO < 1.00 ya da 10+ açık FF.
+  Lab/intörnlük GANO'ya girmez.
+- **Yaz** (`state.semester==='yaz'`, gün 300–365): staj (20 iş günü, hafta içi 07–11 "Staja git",
+  `state.staj`), yaz okulu (`state.summerCourses`, en fazla 2 FF ders, 2000₺, final 29–30 Temmuz,
+  `yaz` sınav anahtarı), sezonluk iş (30 gün atlar), memleket. Gün 366'da `advanceToNextYear()`.
+- **Kulüpler + CV:** `CLUBS` (genel + bölüm kulübü), en fazla 2, haftalık toplantı (kampüste), 8+
+  toplantı = yönetim kurulu. `cvScore()` (staj/kulüp/yönetim/iş/yarışma/GANO) mezuniyet kariyer
+  sonucunu (`DEPTS[*].careers`) belirler.
+- **Konaklama:** 3. sınıftan itibaren eve çıkma (`state.housing='ev'`, `state.home`, kira + 600₺
+  fatura, depozito). `isAtHome()` yurt ya da `Ev · <semt>`; `isAtYurt()` sadece yurt (KYK yemekhanesi).
+  `getYurtName()` → `getHomeName()`.
+- **Oyun sonu** (`state.gameOver`): `evicted` (kira), `dismissed`, `maxduration`, `graduated`
+  (→ `graduation` modalı). Render sarmalı ilgili modalı kapatılamaz şekilde zorlar.
+- Diğer: hava/mevsim, hastalık (`state.sick`), bildirimler (`pushNotif`), mesajlaşma (`state.chats`),
+  başarımlar (`ACHIEVEMENTS`, kuyruklu toast), app rozetleri (`getAppBadge`).
 
-## Zaman / Takvim
+## Geliştirme notları
 
-- `state.hour`/`minute`/`dayOfMonth`/`dayName`. `advance(mins)` ile zaman ilerler;
-  her eylem belirli dakika harcar. 24 saati geçince yeni güne geçilir (gün geçiş
-  mantığı `advance` içinde, satır ~447 ve ~1691'de DUPLICATE — ikisini birlikte güncelle).
-- `monthBoundaries` (satır ~381): dayOfMonth → ay/gün eşlemesi (Eylül=1. gün başlar).
-- Dönemler: `guz` (güz, Ekim–Ocak), `bahar` (Şubat–Haziran), `yaz`. `getCurrentSemester()`.
-- Harçlık: her 30 günde babadan +10.000₺ (`nextAllowanceDay`).
-
-## Akademik Sistem
-
-- Dersler cinsiyete göre: erkek = Bilgisayar Müh. (`guzCourses`/`baharCourses`),
-  kız = Hukuk (`guzCoursesKiz`/`baharCoursesKiz`). Her dersin programı, kredisi,
-  devamsızlık (`absent`/`max`), vize/final tarihleri var.
-- `attendCourse` (derse git), `studyForCourse` (kütüphanede çalış, `bilgi` artırır).
-- Sınavlar tarihinde otomatik tetiklenir (`checkExamsToday`/`doExam`); kaçırılan
-  sınavlar `failMissedExams` ile FF olur. Not = `bilgi`'ye göre (`scoreToNote`: AA–FF).
-- `recalculateGANO` GANO'yu kredi-ağırlıklı hesaplar. Dönem sonu `checkSemesterEnd`
-  → `startBaharSemester` ile bahar dönemine geçer.
-
-## Para Kazanma / Harcama (uygulamalar — `getApps`)
-
-- **İş ara** (`jobs`/`jobsKiz`): garson, kurye, freelance kodlama (başarı≥60 gerekli) vb.
-  Para verir, enerji düşürür; bazıları saat-kapılı (`gate`).
-- **İmza iste** (`signatureOffers`): hocadan imza/yoklama ricası.
-- **Yemek** (`yemekseleItems` sipariş, `outsideFood` dışarıda, `cheapFood` ucuz/kötü,
-  yurt yemekhanesi bedava). Günlük rastgele indirimler (`ensureFoodDiscounts`, %20 şans).
-- **Eğlence** (`entertainment`): `outings` (bar/klüp), `games` (FIFA/LoL/CS:GO),
-  `gamble` (Şeker oyunu/Blackjack/İddia — İddia'da `iddiaLevel` ile kazanma oranı artar).
-- **Kişisel bakım** (`carePlaces`/`carePlacesKiz`): duş, tıraş, kuaför.
-- **Çamaşır, Alışveriş, Uyu, Kütüphane** uygulamaları.
-- Borç: `loanOptions` (Kerem'den / banka kredisi), `askDad` (babadan ekstra para iste).
-
-## Sosyal
-
-- **Arkadaşlar** (`FRIENDS_ERKEK`/`FRIENDS_KIZ`): her birinin `affinity`'si var; davetler
-  (`inviteTemplates`, `maybeSpawnInvite`/`acceptInvite`) affinity'yi etkiler.
-- **Date/Sevgili** (`dates`/`datesKiz`): flört → ilişki (`girlfriend`, `relationship`).
-- Oda arkadaşı mekaniği: tuvalet kağıdı bitince (`toiletPaperPending`) Evren söylenir,
-  moral düşer.
-
-## Rastgele Olaylar
-
-`tryRandomEvent`/`advance` içinde tetiklenir (`randomEvents`, satır ~408 civarı):
-bursluluk müjdesi (GANO≥3.0), vb. — ağırlık (`weight`) ve `cooldown` ile.
-
-## Ek Sistemler (v2)
-
-Tümü dosyanın sonundaki "EK ÖZELLİKLER v2" bloğunda; gün döngüsüne `onNewDay()`
-ile bağlanır (`advance` ve `doSleep` içindeki iki gün-geçiş bloğunda çağrılır).
-
-- **Hava durumu / mevsim:** `getSeason()`, `WEATHER`, `rollWeather()` (her gün),
-  `isBadWeather()`. Kar/fırtına enerji, sıcak tokluk düşürür; yağmur/kar/fırtınada
-  metro gecikir + moral -3 (`goToKampus`/`goToYurt`). Üst barda `weatherBadge`.
-  Dinamik gökyüzü: `getSkyColor()` (saat+hava, hep açık/okunur) `--sky` CSS değişkenine
-  yazılır; `updateWeatherFx()` yağmur/kar için düşük opaklıklı katman (`#weatherFx`,
-  z-index 5, modal=10 altında). Paneller `background:var(--sky,#DCE9F3)`.
-- **Sağlık/hastalık:** `state.illnessRisk` birikir (hijyen/tokluk/enerji/hava),
-  `makeSick()` → `state.sick={severity,daysLeft,name}`. Şiddet 3'te derse gidilemez
-  (`attendCourse` engeli). Tedavi: `goPharmacy()` (250₺), `goDoctor()` (600₺).
-  Bakım modalında `healthSectionHtml()`.
-- **Fitness:** `doFitness()` (120₺, 90dk) moral+12, hastalık riski−12, enerji−25,
-  hijyen−15; `state.fitnessDays` sayar (yıl sonu 💪 Sporcu rozeti ≥10). Hasta/yorgunken
-  engellenir. "Kişisel bakım" sekmesi **"Bakım & Spor"** olarak yeniden adlandırıldı
-  (getApps label, getAppBadge, titles.care, `fitnessSectionHtml()` modalCareHtml'de).
-- **Gece çalışma (all-nighter):** `studyNight(code)` — +12 bilgi, -35 enerji,
-  -20 moral, +hastalık riski, 5sa. Kütüphane modalında 🌙 butonu.
-- **Etkinlik takvimi:** `calendarEvents` (29 Ekim, 10 Kasım, yılbaşı, 14 Şubat,
-  Nevruz, Bahar Şenliği, 19 Mayıs), `checkCalendarEvents()` yılda bir tetikler.
-- **Telefon bildirimleri:** `state.notifs[]`, `pushNotif(type,text)`, `modalNotifsHtml`,
-  üst barda 🔔 `notifBtn` + okunmamış sayacı. `maybeNotify()` günlük hatırlatmalar.
-- **Yıl sonu karne + amaç:** bahar bitince (`dayOfMonth>=300`) `checkSemesterEnd`
-  `yearEnd` modalını açar. `yearStats()`, `modalYearEndHtml()` — GANO, notlar,
-  rozetler, sonuç rütbesi (Şeref/Onur/Başarılı/Zar zor/Başarısız). Kazanma:
-  GANO≥1.0 ve ≤3 FF → 2. sınıfa geç. Aksi halde sadece yeni oyun.
-- **Çok yıllık:** `state.year` (vars. 1), `advanceToNextYear()` dersleri sıfırlar,
-  yeni güz başlatır. Okul metni (`getSchoolText`/`getSchoolShortText`) yılı kullanır.
-- **Davet event'leri:** `randomEvents` içinde `invite_mangal` (600₺), `invite_halisaha`
-  (300₺) — cinsiyete göre arkadaş (erkek: Salih, kız: Eylül). Mevcut `pendingInvite`
-  + `acceptInvite`/`declineInvite` sistemini kullanır (kabul: moral+/enerji-/para-,
-  red: moral -3 + affinity -2). Random-event davetlerinde artık `initial`/`color` set
-  edilir (avatar düzgün çizilsin diye).
-- **App rozetleri:** `getAppBadge(label)` app kutucuklarında durum göstergesi döndürür
-  (Ders=bugün işlenmemiş ders sayısı/yaklaşan sınav, Bakım=hasta/hijyen/risk,
-  Yemek/Uyu=düşük stat, Çamaşır, Sevgili, İmza iste). `renderApps` rozeti çizer;
-  kritik olanlar `metroPulse` ile yanıp söner.
-- **Oyun sonu / kayıp:** Kira artık aylık (`rentCycle()`): ödenince 30 gün sonra
-  yeniden gelir, 7 gün ödeme süresi. Süre dolunca parası varsa otomatik kesilir;
-  yoksa 4 gün gecikince `triggerGameOver('evicted')` → `modalGameOverHtml` (yurttan
-  atılma, sadece yeni oyun). `state.gameOver` set olunca render sarmalı modalı zorlar.
-  `payRent` 30 günlük döngü kurar.
-- **Kalıcılık:** Hepsi `state` içinde → `saveGame()` ile otomatik kaydedilir.
-- `ensureExtState()` eksik alanları (year/weather/notifs/sick/illnessRisk) doldurur;
-  `render` sarmalı her çizimde çağırır ve `updateExtrasUI()` ile üst barı günceller.
-
-## Geliştirme Notları
-
-- Düzenleme yaparken: dosya çok büyük olduğu için `Read` ile tamamı okunamaz —
-  `offset`/`limit` veya `Grep` kullan.
-- Gün-geçiş bloğu satır ~447 ve ~1691'de KOPYALANMIŞ; birini değiştirince diğerini de güncelle.
-- Stil inline yapılır; yeni UI eklerken `C` renk paletini (satır ~141) kullan.
+- Değişiklikten sonra `npm run smoke` → `ERRORS = NONE` ve `career` satırını kontrol et.
+- Ders objesi alanları: `code,name,type('ders'|'lab'),kind?,parentCode?,absent,max,credits,bilgi,
+  guz|bahar|yaz + Vize|Final (+Note)`, `schedule:[{day,start,end,room}]`, `retake`, `finalized`.
+- Aynı ders kodu birden fazla listede olabilir (yaz okulu kopyası) — kodla ararken dönemi/tarih
+  alanını da kontrol et (`takeExamNow` örneği).
+- Ders programı ekranı sadece Pzt–Cum gösterir; slotları hafta içine koy.
 - Çalışma dalı: `claude/laughing-pascal-16yzz7`.
-- GitHub Pages ile yayınlanabiliyor: `https://Onurra.github.io/yurtsim/`.

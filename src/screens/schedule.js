@@ -71,12 +71,12 @@ const ratio=c.absent/c.max;
 const kalan=c.max-c.absent;
 const color=ratio>=1?'#791F1F':ratio>=0.75?'#A32D2D':ratio>=0.5?'#854F0B':'var(--tp)';
 const bg=ratio>=1?'#FCEBEB':ratio>=0.75?'#FDF6F6':'transparent';
-const labBadge=c.type==='lab'?'<span style="font-size:8px;padding:1px 4px;border-radius:3px;background:#FCEBEB;color:#791F1F;font-weight:700;margin-right:4px;">L</span>':'';
+const labBadge=c.type==='lab'?'<span style="font-size:8px;padding:1px 4px;border-radius:3px;background:#FCEBEB;color:#791F1F;font-weight:700;margin-right:4px;">'+(c.kind==='intern'?'İ':'L')+'</span>':'';
 const sem=state.semester||'guz';
 const vN=c[sem+'VizeNote'];const fN=c[sem+'FinalNote'];
 const notes=(vN||fN)?`<span style="font-size:9px;padding:1px 5px;border-radius:3px;background:${(vN||fN)==='FF'?'#FCEBEB':'#EAF3DE'};color:${(vN||fN)==='FF'?'#791F1F':'#27500A'};font-weight:700;margin-left:4px;">${vN||''}${vN&&fN?'·':''}${fN||''}</span>`:'';
 let rightSide;
-if(c.type==='lab'){rightSide=`<span style="color:${color};font-weight:600;white-space:nowrap;font-size:9.5px;">${c.absent}/${c.max}<span style="color:${C.ts};font-weight:500;"> → ${c.parentCode}</span>${ratio>=0.75?' ⚠':''}</span>`}
+if(c.type==='lab'){rightSide=`<span style="color:${color};font-weight:600;white-space:nowrap;font-size:9.5px;">${c.absent}/${c.max}${c.parentCode?`<span style="color:${C.ts};font-weight:500;"> → ${c.parentCode}</span>`:''}${ratio>=0.75?' ⚠':''}</span>`}
 else{const bilgi=c.bilgi||0;const bC=bilgi>=70?'#27500A':bilgi>=40?'#854F0B':'#791F1F';rightSide=`<span style="color:${color};font-weight:600;white-space:nowrap;font-size:9.5px;">${c.absent}/${c.max} · 📚<span style="color:${bC};">${bilgi}</span>${ratio>=0.75?' ⚠':''}</span>`}
 h+=`<div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;padding:3px 4px;background:${bg};border-radius:4px;margin-bottom:1px;gap:6px;">
 <span style="color:${color};flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${labBadge}<span style="font-weight:600;">${c.code}</span> · ${c.name}${notes}</span>
@@ -100,10 +100,11 @@ const examPeriods=[
 {label:'Bahar Vize Haftası',sub:'Nisan ortası',semKey:'bahar',typeKey:'Vize'},
 {label:'Bahar Final Haftası',sub:'Haziran ortası',semKey:'bahar',typeKey:'Final'}
 ];
+if((state.summerCourses||[]).length)examPeriods.push({label:'Yaz Okulu Finalleri',sub:'Temmuz sonu',semKey:'yaz',typeKey:'Final'});
 let h=`<div style="background:#FEF7E0;border:0.5px solid #BA7517;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:10px;color:#854F0B;line-height:1.4;">Sınav haftası içinde her ders ayrı bir günde · büt yok, FF aldıysan ders kalır</div>`;
 examPeriods.forEach(p=>{
 const dateField=p.semKey+p.typeKey;const noteField=p.semKey+p.typeKey+'Note';
-const semCourses=p.semKey==='guz'?(state.guzCourses||[]):(state.baharCourses||[]);
+const semCourses=p.semKey==='guz'?(state.guzCourses||[]):p.semKey==='yaz'?(state.summerCourses||[]):(state.baharCourses||[]);
 const examList=semCourses.filter(c=>c.type!=='lab'&&c[dateField]).map(c=>({c,date:c[dateField],note:c[noteField]})).sort((a,b)=>dayCounterFor(a.date.month,a.date.day)-dayCounterFor(b.date.month,b.date.day));
 const semColor=p.semKey==='guz'?'#854F0B':'#3C3489';
 const semBg=p.semKey==='guz'?'#FAEEDA':'#EEEDFE';
