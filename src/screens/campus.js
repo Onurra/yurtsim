@@ -27,6 +27,13 @@ if(i.energy)state.energy=clamp(state.energy+i.energy);
 if(i.hygiene)state.hygiene=clamp(state.hygiene+i.hygiene);
 if(i.academic)state.academic=clamp(state.academic+i.academic);
 if(i.fid){const f=state.friends.find(x=>x.id===i.fid);if(f)f.affinity=Math.min(100,f.affinity+(i.aff||0))}
+// Yarışma tipi davetler (hackathon / moot court / vaka): kazanma şansı → ödül + CV
+if(i.winChance){
+state.pendingInvite=null;
+if(Math.random()<i.winChance){if(i.winMoney)state.money+=i.winMoney;if(i.winCv)addCv('comp',i.winCv);state.mood=clamp(state.mood+10);msg(i.winMsg||'🏆 Kazandın!')}
+else{addCv('comp',1);msg(i.loseMsg||(i.from+' ile '+i.label+' bitti'))}
+advance(i.mins);render();return;
+}
 msg(i.from+' ile takıldın · '+i.label);
 state.pendingInvite=null;advance(i.mins);render();
 }
@@ -55,9 +62,9 @@ render();
 }
 function studyForCourse(code){
 const c=state.courses.find(x=>x.code===code);if(!c)return;
-const atYurt=/yur[td]/i.test(state.location);
+const atYurt=isAtHome();
 const atSchool=/Kampüs|Kütüphane/i.test(state.location);
-if(!atYurt&&!atSchool){msg('🏠 Önce yurda ya da 🎓 kampüse git');return}
+if(!atYurt&&!atSchool){msg('🏠 Önce eve/yurda ya da 🎓 kampüse git');return}
 const gain=5;
 c.bilgi=Math.min(100,(c.bilgi||0)+gain);
 state.energy=clamp(state.energy-15);
@@ -72,9 +79,9 @@ msg('📖 '+c.code+' çalıştın · bilgi +'+gain+' · mood -12 ('+c.bilgi+'/10
 // kazancını düz +5 yerine +3–10 arası ölçekler → vize/final notunu etkiler.
 function startStudyGame(code){
 const c=state.courses.find(x=>x.code===code);if(!c)return;
-const atYurt=/yur[td]/i.test(state.location);
+const atYurt=isAtHome();
 const atSchool=/Kampüs|Kütüphane/i.test(state.location);
-if(!atYurt&&!atSchool){msg('🏠 Önce yurda ya da 🎓 kampüse git');return}
+if(!atYurt&&!atSchool){msg('🏠 Önce eve/yurda ya da 🎓 kampüse git');return}
 if(state.energy<12){msg('😴 Çok yorgunsun · önce biraz dinlen');return}
 closeModal();
 runFocusGame(c);
@@ -152,12 +159,12 @@ document.addEventListener('keydown',onKey);
 newRound();
 }
 function modalLibraryHtml(){
-const atYurt=/yur[td]/i.test(state.location);
+const atYurt=isAtHome();
 const atSchool=/Kampüs|Kütüphane/i.test(state.location);
 const canStudy=atYurt||atSchool;
 let h='';
 if(atSchool){h+=`<div style="background:#EEEDFE;border:1px solid #185FA5;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:11.5px;color:#3C3489;"><div style="font-weight:700;">🎓 Okul kütüphanesindesin</div><div style="font-size:10.5px;margin-top:2px;">🎯 Odaklanma oyunu · 2sa · isabete göre +3–10 bilgi · -15 enerji</div></div>`}
-else if(atYurt){h+=`<div style="background:#EAF3DE;border:1px solid #1D9E75;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:11.5px;color:#27500A;"><div style="font-weight:700;">🏠 Yurt kütüphanesindesin</div><div style="font-size:10.5px;margin-top:2px;">🎯 Odaklanma oyunu · 2sa · isabete göre +3–10 bilgi · -15 enerji</div></div>`}
+else if(atYurt){h+=`<div style="background:#EAF3DE;border:1px solid #1D9E75;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:11.5px;color:#27500A;"><div style="font-weight:700;">${isAtEv()?'🏡 Evde çalışıyorsun':'🏠 Yurt kütüphanesindesin'}</div><div style="font-size:10.5px;margin-top:2px;">🎯 Odaklanma oyunu · 2sa · isabete göre +3–10 bilgi · -15 enerji</div></div>`}
 else{h+=`<div style="background:#FCEBEB;border:1px solid #C9333B;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:11.5px;color:#791F1F;"><div style="font-weight:700;">📍 Kütüphaneye git</div><div style="font-size:10.5px;margin-top:2px;">Yurda dön ya da kampüse git, sonra çalış</div></div>`}
 h+=`<div style="font-size:11px;color:${C.ts};margin-bottom:6px;font-weight:600;">Hangi derse çalışacaksın?</div>`;
 state.courses.forEach(c=>{
@@ -184,19 +191,20 @@ ${canStudy?`<button onclick="studyNight('${c.code}')" style="font-size:10px;padd
 return h;
 }
 function goToLibrary(){openModal('library')}
+// Yolculuk süresi bölüme (kampüs) ve konaklamaya göre değişir (getRoute, career.js). Kötü havada +20 dk.
 function goToKampus(){
 if(!useTransitFare())return;
 state.location='Metro';
-const bad=isBadWeather();
-advance(bad?110:90);
-showMetroTransition(getMetroRoute('toKampus'),()=>{state.location='Kampüs';if(bad){state.mood=clamp(state.mood-3);msg('🌧️ '+state.weather.name+' · ulaşım gecikti, ıslandın · 1sa 50dk · mood -3')}else{msg('Kampüse vardın · 1.5 saat geçti')}render()});
+const bad=isBadWeather();const mins=getRoute().mins+(bad?20:0);
+advance(mins);
+showMetroTransition(getMetroRoute('toKampus'),()=>{state.location='Kampüs';if(bad){state.mood=clamp(state.mood-3);msg('🌧️ '+state.weather.name+' · ulaşım gecikti, ıslandın · '+fmtDuration(mins)+' · mood -3')}else{msg('Kampüse vardın · '+fmtDuration(mins)+' sürdü')}render()});
 }
 function goToYurt(){
 if(!useTransitFare())return;
 state.location='Metro';
-const bad=isBadWeather();
-advance(bad?110:90);
-showMetroTransition(getMetroRoute('toYurt'),()=>{state.location=getYurtName();if(bad){state.mood=clamp(state.mood-3);msg('🌧️ '+state.weather.name+' · ulaşım gecikti · 1sa 50dk · mood -3')}else{msg('Yurda vardın · 1.5 saat geçti')}render()});
+const bad=isBadWeather();const mins=getRoute().mins+(bad?20:0);const ev=state.housing==='ev';
+advance(mins);
+showMetroTransition(getMetroRoute('toYurt'),()=>{state.location=getYurtName();if(bad){state.mood=clamp(state.mood-3);msg('🌧️ '+state.weather.name+' · ulaşım gecikti · '+fmtDuration(mins)+' · mood -3')}else{msg((ev?'Eve':'Yurda')+' vardın · '+fmtDuration(mins)+' sürdü')}render()});
 }
 function setFoodTab(tab){state.foodTab=tab;render()}
 function getApps(){
@@ -211,6 +219,7 @@ state.girlfriend?{label:'Sevgili',emoji:'💕',color:'#D4537E',fn:()=>openModal(
 {label:'Eğlence',emoji:'🎉',color:'#C2410C',fn:()=>openModal('fun')},
 {label:'Bakım & Spor',emoji:'🚿',color:'#378ADD',fn:()=>openModal('care')},
 {label:'Kütüphane',emoji:'📖',color:'#185FA5',fn:()=>openModal('library')},
+{label:'Kampüs',emoji:'🏛️',color:'#7A4B11',fn:()=>openModal('kampus')},
 {label:'Çamaşır',emoji:'🧺',color:'#1D9E75',fn:()=>openModal('laundry')},
 {label:'Alışveriş',emoji:'🛍️',color:'#EF9F27',fn:()=>openModal('shopping')},
 {label:'Uyu',emoji:'😴',color:'#3C3489',fn:()=>openModal('sleep')}
@@ -228,13 +237,13 @@ overlay.innerHTML=`
 </div>
 <div style="position:relative;z-index:2;text-align:center;color:white;padding:18px;width:100%;max-width:380px;">
 <div style="background:#1F1F1D;border:1px solid #C2410C;border-radius:5px;padding:6px 14px;margin-bottom:16px;font-family:'Courier New',monospace;color:#FF8E3C;font-size:9.5px;letter-spacing:1.5px;display:inline-block;overflow:hidden;">
-<span style="display:inline-block;animation:metroPulse 1.2s ease-in-out infinite;">● </span>${state.gender==='kız'?'M1A — ATATÜRK HAVALİMANI ↔ YENİKAPI':'34 — METROBÜS · BEYLİKDÜZÜ ↔ ZİNCİRLİKUYU'}
+<span style="display:inline-block;animation:metroPulse 1.2s ease-in-out infinite;">● </span>${getRoute().led}
 </div>
 <div style="font-size:54px;color:#C2410C;margin-bottom:12px;animation:metroBob 0.55s ease-in-out infinite;line-height:1;">
 <i class="ti ti-train"></i>
 </div>
 <div style="font-size:16px;font-weight:700;letter-spacing:1.5px;margin-bottom:4px;color:#fff;">${routeLabel||getMetroRoute('toKampus')}</div>
-<div style="font-size:10px;color:#888;margin-bottom:20px;">${state.gender==='kız'?'M1A → Yenikapı → Marmaray → Beşiktaş · 1 saat 30 dk':'Metrobüs → Mecidiyeköy → M2 → Ayazağa · 1 saat 30 dk'}</div>
+<div style="font-size:10px;color:#888;margin-bottom:20px;">${getRoute().path} · ${fmtDuration(getRoute().mins)}</div>
 <div style="display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:6px;">
 <span style="width:9px;height:9px;border-radius:50%;background:#C2410C;box-shadow:0 0 8px #C2410C;"></span>
 <span style="width:32px;height:1.5px;background:#C2410C;"></span>
@@ -247,9 +256,9 @@ overlay.innerHTML=`
 <span style="width:9px;height:9px;border-radius:50%;background:#1D9E75;opacity:0.6;"></span>
 </div>
 <div style="display:flex;justify-content:space-between;width:260px;margin:0 auto 18px;font-size:8.5px;color:#666;">
-<span style="color:#FF8E3C;">${state.gender==='kız'?'Cevizlibağ':'Avcılar'}</span>
+<span style="color:#FF8E3C;">${getRoute().from}</span>
 <span>Aktarma</span>
-<span style="color:#1D9E75;">${state.gender==='kız'?'Beşiktaş':'Ayazağa'}</span>
+<span style="color:#1D9E75;">${getRoute().to}</span>
 </div>
 <div style="background:rgba(127,182,247,0.08);border:1px solid rgba(127,182,247,0.25);border-radius:5px;padding:5px 12px;color:#7FB6F7;font-size:10px;display:inline-flex;align-items:center;gap:6px;">
 <i class="ti ti-credit-card"></i> Akbil aktarma · -31 ₺
@@ -296,7 +305,7 @@ const curMins=state.hour*60+state.minute;const startAbs=s.start*60;
 if(curMins<startAbs){advance(startAbs-curMins)}
 const newCur=state.hour*60+state.minute;
 const dur=Math.max(15,endMins-newCur);
-state.energy=clamp(state.energy-dur/6);
+state.energy=clamp(state.energy-Math.min(45,dur/6)); // tam gün klinik staj enerjiyi sıfırlamasın
 state.academic=clamp(state.academic+(c.type==='lab'?4:2));
 const bilgiGain=c.type==='lab'?5:2;
 const targetC=c.parentCode?(state.courses.find(x=>x.code===c.parentCode)||c):c;
@@ -305,7 +314,7 @@ state.location='Kampüs';
 state._achAttended=true;
 c.handledOnDay=state.dayOfMonth;c.handledType='attended';
 advance(dur);
-msg(c.type==='lab'?'🔬 '+c.code+' · '+targetC.code+' bilgi +'+bilgiGain+' ('+targetC.bilgi+'/100)':'📚 '+c.code+' · bilgi +'+bilgiGain+' ('+targetC.bilgi+'/100)');
+msg(c.kind==='intern'?'🏥 '+c.code+' · nöbet/servis günü bitti · devam '+(c.max-c.absent)+' hak':c.type==='lab'?'🔬 '+c.code+' · '+targetC.code+' bilgi +'+bilgiGain+' ('+targetC.bilgi+'/100)':'📚 '+c.code+' · bilgi +'+bilgiGain+' ('+targetC.bilgi+'/100)');
 render();
 }
 function skipCourse(code){const c=state.courses.find(x=>x.code===code);if(!c)return;if(c.preSigned){c.preSigned=false;c.handledOnDay=state.dayOfMonth;c.handledType='skipped';state.mood=clamp(state.mood+8);advance(10);msg('✓ '+signerName()+' imza attı · '+c.code+' ektin, devamsızlık yazılmadı');render();return}if(c.absent>=c.max){msg('🚫 '+c.code+' devamsızlık dolu, FF gelir');c.handledOnDay=state.dayOfMonth;c.handledType='skipped';render();return}c.absent++;c.handledOnDay=state.dayOfMonth;c.handledType='skipped';state.mood=clamp(state.mood+8);advance(10);const kalan=c.max-c.absent;msg('✕ '+c.code+' ekildi · Devamsızlık '+c.absent+'/'+c.max+' · '+kalan+' hak kaldı');render()}
@@ -315,9 +324,9 @@ function orderFood(id){const it=yemekseleItems.find(x=>x.id===id);if(!it)return;
 function eatOutside(id){const f=outsideFood.find(x=>x.id===id);if(!f)return;if(state.money<f.cost){msg('Param yetmedi.');return}state.money-=f.cost;state.hunger=clamp(state.hunger+f.fill);state.mood=clamp(state.mood+f.mood);state.location=f.loc;advance(f.mins);msg(f.name+' güzel geçti · tokluk +'+f.fill+', moral +'+f.mood);render()}
 function eatCheap(id){const c=cheapFood.find(x=>x.id===id);if(!c)return;if(state.money<c.price){msg('Param yetmedi.');return}state.money-=c.price;state.hunger=clamp(state.hunger+c.fill);state.mood=clamp(state.mood+c.mood);advance(c.mins);if(c.id==='sahte'&&Math.random()<0.20){state.energy=clamp(state.energy-15);state.mood=clamp(state.mood-5);msg('Şüpheli dürüm midene oturdu · enerji -15, ekstra moral -5')}else{msg(c.name+' · tokluk +'+c.fill+', moral '+c.mood)}render()}
 function askSignature(id,courseCode){const o=signatureOffers.find(x=>x.id===id);if(!o)return;if(state.money<o.price){msg('Param yetmedi.');return}state.money-=o.price;advance(15);if(Math.random()<o.chance){let c;if(courseCode)c=state.courses.find(x=>x.code===courseCode&&x.absent<x.max&&x.type!=='lab');if(!c)c=state.courses.find(x=>x.absent>0&&x.absent<x.max&&x.type!=='lab');if(c){if(c.absent>0){c.absent--;msg(signerName()+' imza attı · '+c.code+' → '+c.absent+'/'+c.max)}else{c.preSigned=true;msg('✓ '+signerName()+' söz verdi · '+c.code+' gelmezsen imza atılacak')}state.mood=clamp(state.mood+3)}else{msg('Uygun ders yok.')}}else{msg(o.price>0?'Teklif boşa gitti, imza atmadı.':signerName()+' bedavaya yapmadı.')}render()}
-function doJob(id){const j=getJobs().find(x=>x.id===id);if(!j)return;if(j.gate&&!j.gate()){msg(j.gateText||'Şu an uygun değil.');return}state.money+=j.pay;state.energy=clamp(state.energy+j.energy);state.location='İş: '+j.name.split(' · ')[0];advance(j.mins);msg(j.name+' bitti. +'+fmt(j.pay)+'₺ kazandın.');render()}
+function doJob(id){const j=getJobs().find(x=>x.id===id);if(!j)return;if(j.gate&&!j.gate()){msg(j.gateText||'Şu an uygun değil.');return}state.money+=j.pay;state.energy=clamp(state.energy+j.energy);if(j.cv)addCv('work',j.cv);state.location='İş: '+j.name.split(' · ')[0];advance(j.mins);msg(j.name+' bitti. +'+fmt(j.pay)+'₺ kazandın.'+(j.cv?' · CV +'+j.cv:''));render()}
 function takeLoan(id){const l=loanOptions.find(x=>x.id===id);if(!l)return;if(l.usedFlag&&state[l.usedFlag]){msg('Bu kaynak zaten kullanıldı.');return}state.money+=l.amount;if(l.usedFlag)state[l.usedFlag]=true;if(l.mood)state.mood=clamp(state.mood+l.mood);if(l.friendAff)Object.entries(l.friendAff).forEach(([fid,d])=>{const f=state.friends.find(x=>x.id===fid);if(f)f.affinity=Math.max(0,f.affinity+d)});if(l.debt)state.bankDebt=(state.bankDebt||0)+l.debt;msg(l.name+' · +'+fmt(l.amount)+'₺');render()}
-function payRent(){if(state.money<state.rentDue){msg('Param yetmedi.');return}state.money-=state.rentDue;state.rentPaid=true;state.daysUntilRent=30;state.rentOverdueDays=0;state.mood=clamp(state.mood+8);msg('Yurt kirası ödendi · sonraki kira 30 gün sonra');render()}
+function payRent(){if(state.money<state.rentDue){msg('Param yetmedi.');return}state.money-=state.rentDue;state.rentPaid=true;state.daysUntilRent=30;state.rentOverdueDays=0;state.mood=clamp(state.mood+8);msg((state.housing==='ev'?'Ev kirası + faturalar':'Yurt kirası')+' ödendi · sonraki kira 30 gün sonra');render()}
 function askDad(){if(state.lastExtraAsk===state.dayOfMonth){msg('🙃 Bugün zaten istedin, yarın tekrar dene');return}state.lastExtraAsk=state.dayOfMonth;advance(10);if(Math.random()<getDadChance()){state.money+=2000;state.mood=clamp(state.mood+5);msg('💸 Baba verdi · +2.000₺ · "Dikkatli harca"')}else{state.mood=clamp(state.mood-3);msg('🙅 Baba "şimdi olmaz '+(state.gender==='kız'?'kızım':'oğlum')+'" dedi · mood -3')}render()}
 function doLaundry(){
 if(Math.random()<0.4){state.laundryFullPrompt=true;render();return}
@@ -338,12 +347,18 @@ advance(120);render();
 }
 const noteValues={AA:4.0,BA:3.5,BB:3.0,CB:2.5,CC:2.0,DC:1.5,DD:1.0,FF:0.0};
 function scoreToNote(s){return s>=90?'AA':s>=85?'BA':s>=80?'BB':s>=70?'CB':s>=60?'CC':s>=55?'DC':s>=50?'DD':'FF'}
+const SEM_KEYS=['guz','bahar','yaz']; // yaz = yaz okulu (yalnızca final)
+// Vize/final ağırlığı bölüme göre: hukukta final ağırlıklı (%30/%70), diğerlerinde %40/%60.
+function examWeights(){return(typeof getDeptId==='function'&&getDeptId()==='huk')?{v:0.3,f:0.7}:{v:0.4,f:0.6}}
+// Bir dersin o dönemdeki sayısal not puanı (0–4). Tek not varsa (yaz okulu / yarım dönem) o not.
+function coursePoints(c,sem){const vN=c[sem+'VizeNote'],fN=c[sem+'FinalNote'];if(!vN&&!fN)return null;if(vN&&fN){const W=examWeights();return noteValues[vN]*W.v+noteValues[fN]*W.f}return noteValues[vN||fN]}
+function allCurrentCourses(){return[...(state.guzCourses||[]),...(state.baharCourses||[]),...(state.summerCourses||[])]}
 function failMissedExams(){
-const allCourses=[...(state.guzCourses||[]),...(state.baharCourses||[])];
+const allCourses=allCurrentCourses();
 let changed=false;
 allCourses.forEach(c=>{
 if(c.type==='lab')return;
-['guz','bahar'].forEach(sem=>{
+SEM_KEYS.forEach(sem=>{
 ['Vize','Final'].forEach(type=>{
 const dateField=sem+type;
 const noteField=sem+type+'Note';
@@ -358,8 +373,11 @@ if(dc<state.dayOfMonth){c[noteField]='FF';c[noteField+'Missed']=true;changed=tru
 if(changed)recalculateGANO();
 }
 function takeExamNow(courseCode,sem,type){
-const allCourses=[...(state.guzCourses||[]),...(state.baharCourses||[])];
-const c=allCourses.find(x=>x.code===courseCode);
+const allCourses=allCurrentCourses();
+// Aynı kod birden fazla listede olabilir (yaz okulu = güzde FF kalan dersin kopyası) →
+// o dönemin bu sınav tarihine sahip olanı seç.
+const dateField=sem+(type==='vize'?'Vize':'Final');
+const c=allCourses.find(x=>x.code===courseCode&&x[dateField])||allCourses.find(x=>x.code===courseCode);
 if(!c)return;
 const noteField=sem+(type==='vize'?'VizeNote':'FinalNote');
 if(c[noteField]){msg('Bu sınava zaten girmişsin: '+c[noteField]);return}
@@ -376,33 +394,33 @@ const atSchool=/Kampüs|Kütüphane/i.test(state.location);
 const noteField=sem+(type==='vize'?'VizeNote':'FinalNote');
 if(c.absent>=c.max){c[noteField]='FF';msg('📝 '+c.code+' '+type+': FF (devamsızlık dolu)');return{c,type,note:'FF',reason:'devamsızlık'}}
 if(!atSchool){c[noteField]='FF';msg('📝 '+c.code+' '+type+': FF (sınava gitmedin)');return{c,type,note:'FF',reason:'gitmedin'}}
+// Bölüm farkı: hukuk ezber (bilgi ağırlığı yüksek, enerji/moral etkisi düşük), tıp daha zor (examMod -6).
+const D=getDept();
 const bilgi=c.bilgi||0;
-const knowF=bilgi*0.75;
-const energyF=state.energy*0.07;
-const moodF=state.mood*0.07;
+const knowF=bilgi*(D.bilgiW||0.75);
+const ew=D.id==='huk'?0.05:0.07;
+const energyF=state.energy*ew;
+const moodF=state.mood*ew;
 const careF=(state.hygiene>50?3:0)+(state.daysSinceHaircut<25?3:0);
 const randF=Math.random()*12-6;
-const score=Math.max(0,Math.min(100,knowF+energyF+moodF+careF+randF));
+const score=Math.max(0,Math.min(100,knowF+energyF+moodF+careF+randF+(D.examMod||0)));
 const note=scoreToNote(score);
 c[noteField]=note;
 state._achExam=true;if(note==='AA')state._achAA=true;
 state.mood=clamp(state.mood-(note==='FF'?15:note==='DD'||note==='DC'?5:0)+(note==='AA'?15:note==='BA'?10:note==='BB'?5:0));
 state.energy=clamp(state.energy-15);
-msg('📝 '+c.code+' '+(sem==='guz'?'güz':'bahar')+' '+type+': '+note+' ('+Math.round(score)+'/100)');
+msg('📝 '+c.code+' '+(sem==='guz'?'güz':sem==='yaz'?'yaz okulu':'bahar')+' '+type+': '+note+' ('+Math.round(score)+'/100)');
 return{c,type,note,score:Math.round(score)};
 }
+// Birikimli GANO: geçmiş yılların transkripti (kod → son deneme) + bu yılın henüz
+// kesinleşmemiş notlu dersleri. Aynı kod tekrar alınırsa (alttan / yaz okulu) yeni not eskisini ezer.
+// Lab ve intörnlük dersleri (devamla notlanır) eskiden olduğu gibi GANO'ya girmez.
 function recalculateGANO(){
+const map={};
+Object.values(state.transcript||{}).forEach(r=>{if(r.type==='lab')return;map[r.code]={cr:r.credits||3,p:typeof r.points==='number'?r.points:(noteValues[r.grade]||0)}});
+allCurrentCourses().forEach(c=>{if(c.type==='lab'||c.finalized)return;SEM_KEYS.forEach(sem=>{const p=coursePoints(c,sem);if(p===null)return;map[c.code]={cr:c.credits||3,p:p}})});
 let tc=0;let tp=0;
-const allCourses=[...(state.guzCourses||[]),...(state.baharCourses||[])];
-allCourses.forEach(c=>{
-['guz','bahar'].forEach(sem=>{
-const vN=c[sem+'VizeNote'];const fN=c[sem+'FinalNote'];
-if(!vN&&!fN)return;
-let g;if(vN&&fN)g=noteValues[vN]*0.4+noteValues[fN]*0.6;else g=noteValues[vN||fN];
-const credits=c.credits||3;
-tc+=credits;tp+=g*credits;
-});
-});
+Object.values(map).forEach(x=>{tc+=x.cr;tp+=x.p*x.cr});
 if(tc>0)state.gano=+(tp/tc).toFixed(2);
 }
 function checkExamsToday(){
@@ -413,7 +431,7 @@ function checkExamsToday(){
 const atSchool=/Kampüs|Kütüphane/i.test(state.location);
 if(!atSchool)return;
 state.courses.forEach(c=>{
-['guz','bahar'].forEach(sem=>{
+SEM_KEYS.forEach(sem=>{
 const vD=c[sem+'Vize'];const fD=c[sem+'Final'];
 if(vD&&matchesDate(vD)&&!c[sem+'VizeNote']){doExam(c,sem,'vize');recalculateGANO()}
 if(fD&&matchesDate(fD)&&!c[sem+'FinalNote']){doExam(c,sem,'final');recalculateGANO()}
@@ -427,7 +445,10 @@ state.activeModal='semesterSummary';
 return true;
 }
 if(state.semester==='bahar'&&!state.baharEnded&&state.dayOfMonth>=300){
+// Bahar bitti: notları transkripte işle (alttan/mezuniyet değerlendirmesi), karneyi aç, yaz başlasın.
 state.baharEnded=true;
+finalizeYear();
+startSummer();
 state._yeShown=false;
 state.activeModal='yearEnd';
 return true;
@@ -439,7 +460,9 @@ const vN=c[sem+'VizeNote'];const fN=c[sem+'FinalNote'];
 if(c.type==='lab')return null;
 if(!vN&&!fN)return null;
 if(vN==='FF'||fN==='FF')return 'FF';
-const s=noteValues[vN||'FF']*0.4+noteValues[fN||'FF']*0.6;
+if(!vN||!fN)return vN||fN; // tek sınavlı (yaz okulu)
+const W=examWeights();
+const s=noteValues[vN]*W.v+noteValues[fN]*W.f;
 if(s>=3.75)return 'AA';if(s>=3.25)return 'BA';if(s>=2.75)return 'BB';if(s>=2.25)return 'CB';if(s>=1.75)return 'CC';if(s>=1.25)return 'DC';if(s>=0.75)return 'DD';return 'FF';
 }
 function getLabFinalGrade(c){
@@ -463,7 +486,7 @@ let h=`<div style="text-align:center;padding:14px 0 12px;background:linear-gradi
 <div style="font-size:11px;color:${C.ts};">${(state.year||1)}. Sınıf · Güz Yarıyılı Sonuçları</div>
 </div>
 <div style="background:#EAF3DE;border:1px solid #1D9E75;border-radius:8px;padding:14px;text-align:center;margin-bottom:14px;">
-<div style="font-size:10px;color:${C.ts};margin-bottom:3px;">Dönem GANO'n</div>
+<div style="font-size:10px;color:${C.ts};margin-bottom:3px;">Genel GANO'n</div>
 <div style="font-size:32px;font-weight:700;color:#27500A;line-height:1;">${state.gano!==null?state.gano.toFixed(2):'?'}</div>
 <div style="font-size:10px;color:${C.ts};margin-top:6px;">${passCount} ders geçti · ${failCount} FF</div>
 </div>

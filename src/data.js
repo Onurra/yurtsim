@@ -60,8 +60,7 @@ const jobs=[
 {id:'survey',name:'Online anket doldur',type:'Günlük',schedule:'Her zaman',mins:90,pay:200,energy:-10},
 {id:'tutor',name:'Matematik özel ders',type:'Günlük',schedule:'Hafta içi 12-18',mins:90,pay:800,energy:-15,gate:()=>state.hour>=12&&state.hour<18,gateText:'Sadece 12-18'},
 {id:'kurye',name:'Yemeksele kurye',type:'Günlük',schedule:'Akşam-gece',mins:300,pay:1500,energy:-50,gate:()=>state.hour>=17||state.hour<3,gateText:'Akşam 17:00 sonrası'},
-{id:'b101',name:'B101 market · reyon',type:'Part-time hafta sonu',schedule:'Cmt/Paz 09-18',mins:300,pay:750,energy:-40,gate:()=>(state.dayName==='Cmt'||state.dayName==='Paz')&&state.hour>=9&&state.hour<18,gateText:'Sadece hafta sonu 09:00-18:00'},
-{id:'freelance',name:'Freelance kodlama',type:'Skill · proje geldikçe',schedule:'Proje varsa',mins:180,pay:2500,energy:-30,gate:()=>state.academic>=60&&state.freelanceGig,gateText:'Şu an uygun proje yok (ya da başarı <60) · sonra tekrar bak'}
+{id:'b101',name:'B101 market · reyon',type:'Part-time hafta sonu',schedule:'Cmt/Paz 09-18',mins:300,pay:750,energy:-40,gate:()=>(state.dayName==='Cmt'||state.dayName==='Paz')&&state.hour>=9&&state.hour<18,gateText:'Sadece hafta sonu 09:00-18:00'}
 ];
 const jobsKiz=[
 {id:'parttime',name:'Garson · Tarihi kantin',type:'Part-time sabit',schedule:'Pzt/Çar/Cum 18-22',mins:240,pay:700,energy:-40,gate:()=>state.hour>=17&&state.hour<22},
@@ -71,7 +70,14 @@ const jobsKiz=[
 {id:'kasiyer',name:'Market kasiyer',type:'Günlük',schedule:'10-22',mins:240,pay:1200,energy:-30,gate:()=>state.hour>=10&&state.hour<22,gateText:'10:00-22:00 arası'},
 {id:'b101',name:'B101 market · reyon',type:'Part-time hafta sonu',schedule:'Cmt/Paz 09-18',mins:300,pay:750,energy:-40,gate:()=>(state.dayName==='Cmt'||state.dayName==='Paz')&&state.hour>=9&&state.hour<18,gateText:'Sadece hafta sonu 09:00-18:00'}
 ];
-function getJobs(){return state.gender==='kız'?jobsKiz:jobs}
+// Temel işler cinsiyete göre; özel ders konusu ve bölüm işleri (freelance, hastane, büro, fabrika)
+// bölüme göre (DEPTS[*].jobs, curriculum.js). minYear olan işler o sınıftan itibaren açılır.
+function getJobs(){
+const base=state.gender==='kız'?jobsKiz:jobs;
+if(typeof getDept!=='function')return base;
+const D=getDept(),y=state.year||1;
+return base.map(j=>j.id==='tutor'?Object.assign({},j,{name:D.tutor}):j).concat((D.jobs||[]).filter(j=>!j.minYear||y>=j.minYear));
+}
 const loanOptions=[
 {id:'kerem',name:"Kerem'den ödünç",note:'Kerem affinity -10',amount:800,usedFlag:'keremLoanUsed',friendAff:{kerem:-10}},
 {id:'bank',name:'Banka kredisi',note:'Geri ödeme 3600₺',amount:3000,debt:3600}
@@ -97,14 +103,14 @@ const inviteTemplatesKiz=[
 ];
 function getInviteTemplates(){return state.gender==='kız'?inviteTemplatesKiz:inviteTemplatesErkek}
 const carePlaces=[
-{id:'shower',name:'Duş al',note:'Yurtta · sıcak su',price:0,hygiene:25,mood:2,mins:20,gate:()=>/yur[td]/i.test(state.location),gateText:'Yurtta olman gerek'},
-{id:'shave',name:'Kendin tıraş ol',note:'Odadan, jilet ile',price:0,hygiene:8,mood:3,mins:10,gate:()=>/yur[td]/i.test(state.location),gateText:'Yurtta olman gerek'},
+{id:'shower',name:'Duş al',note:'Evde/yurtta · sıcak su',price:0,hygiene:25,mood:2,mins:20,gate:()=>isAtHome(),gateText:'Evde/yurtta olman gerek'},
+{id:'shave',name:'Kendin tıraş ol',note:'Odadan, jilet ile',price:0,hygiene:8,mood:3,mins:10,gate:()=>isAtHome(),gateText:'Evde/yurtta olman gerek'},
 {id:'barber',name:'Berbere git',note:'Sakal + saç',price:300,hygiene:20,mood:15,mins:45,freshHaircut:true},
 {id:'spa',name:'Spa & masaj',note:'Yorgunluk öldürür',price:800,hygiene:15,mood:25,energy:30,mins:120}
 ];
 const carePlacesKiz=[
-{id:'shower',name:'Duş al',note:'Yurtta · sıcak su',price:0,hygiene:25,mood:2,mins:20,gate:()=>/yur[td]/i.test(state.location),gateText:'Yurtta olman gerek'},
-{id:'feminine',name:'Kadınsal temizlik',note:'Yurtta · ağda + bakım',price:0,hygiene:12,mood:5,mins:30,gate:()=>/yur[td]/i.test(state.location),gateText:'Yurtta olman gerek'},
+{id:'shower',name:'Duş al',note:'Evde/yurtta · sıcak su',price:0,hygiene:25,mood:2,mins:20,gate:()=>isAtHome(),gateText:'Evde/yurtta olman gerek'},
+{id:'feminine',name:'Kadınsal temizlik',note:'Evde/yurtta · ağda + bakım',price:0,hygiene:12,mood:5,mins:30,gate:()=>isAtHome(),gateText:'Evde/yurtta olman gerek'},
 {id:'kuafor',name:'Kuaföre git',note:'Saç kesim + fön + bakım',price:1500,hygiene:25,mood:22,mins:90,freshHaircut:true},
 {id:'sacboya',name:'Saç boyat',note:'Tek renk + dip boya',price:2500,hygiene:15,mood:38,mins:150,freshHaircut:true},
 {id:'spa',name:'Spa & masaj',note:'Yorgunluk öldürür',price:800,hygiene:15,mood:25,energy:30,mins:120}
